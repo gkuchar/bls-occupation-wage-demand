@@ -42,13 +42,15 @@ A 2 × 2 design, compared with 5-fold cross-validated R² using the same folds f
 ```
 bls-occupation-wage-demand/
 ├── data/
-│   └── occupation.xlsx                  # BLS 2025 to 2035 occupation workbook
+│   ├── occupation.xlsx                  # BLS 2025 to 2035 occupation workbook
+│   ├── raw/                             # sheets extracted from the workbook, joined and subset
+│   └── processed/                       # cleaned model-ready data (supply + demand, supply only)
 ├── docs/                                         # rendered PDFs
 ├── notebooks/
-│   └── bls_occupation_wage_demand.qmd            # data cleaning and models
+│   └── bls_occupation_wage_demand.qmd            # data cleaning and models (R)
 └── README.md
 ```
 
 ## Status
 
-Proposal stage. Results will be added as the analysis is completed.
+Data has been obtained and cleaned. Analysis and Results are pending.

@@ -1,1 +1,217 @@
-bls_occupation_wage_demand
+---
+title: "bls_occupation_wage_demand"
+format: html
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Data cleaning and preprocessing
+
+### Setup
+
+All paths are built from the repository root with `here`, so the code runs the
+same whether it is executed from the root or from `notebooks/`.
+
+```{r}
+#| label: setup
+library(readxl)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(here)
+
+xlsx_path     <- here("data", "occupation.xlsx")
+raw_dir       <- here("data", "raw")
+processed_dir <- here("data", "processed")
+dir.create(raw_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(processed_dir, showWarnings = FALSE, recursive = TRUE)
+
+# BLS column names
+key_col       <- "2025 National Employment Matrix code"
+title_col     <- "2025 National Employment Matrix title"
+type_col      <- "Occupation type"
+wage_col      <- "Median annual wage, dollars, 2025"
+educ_col      <- "Typical education needed for entry"
+exp_col       <- "Work experience in a related occupation"
+ojt_col       <- "Typical on-the-job training needed to attain competency in the occupation"
+emp_col       <- "Employment, 2025"
+emp_chg_col   <- "Employment change, percent, 2025–35"
+exit_col      <- "Labor force exit rate, 2025–35 annual average"
+transfer_col  <- "Occupational transfer rate, 2025–35 annual average"
+
+id_cols     <- c(key_col, title_col, type_col)
+supply_cols <- c(educ_col, exp_col, ojt_col)
+demand_cols <- c(emp_col, emp_chg_col, exit_col, transfer_col)
+model_cols  <- c(wage_col, supply_cols, demand_cols)
+```
+
+### Steps 1–2: Extract Table 1.2 and Table 1.10
+
+In both sheets the first row is a title, the second row is the header, and the
+1,112 occupation rows are followed by footnotes. BLS marks unavailable values
+with an em dash (`—`), which is read as missing. The string `"None"` is a valid
+category for work experience and on-the-job training, so it must stay a string.
+
+```{r}
+#| label: extract-sheets
+read_bls_sheet <- function(sheet) {
+  read_excel(xlsx_path, sheet = sheet, skip = 1, n_max = 1112,
+             na = c("", "—"))
+}
+
+table1_2  <- read_bls_sheet("Table 1.2")
+table1_10 <- read_bls_sheet("Table 1.10")
+
+write_csv(table1_2,  file.path(raw_dir, "table1_2.csv"))
+write_csv(table1_10, file.path(raw_dir, "table1_10.csv"))
+
+dim(table1_2)
+dim(table1_10)
+```
+
+### Step 3: Join the two tables
+
+Table 1.10 repeats several Table 1.2 columns (title, occupation type,
+employment). Only the join key and the columns unique to Table 1.10 are taken
+from it, so the joined table has no duplicated columns.
+
+```{r}
+#| label: join-tables
+table1_2  <- read_csv(file.path(raw_dir, "table1_2.csv"),  show_col_types = FALSE)
+table1_10 <- read_csv(file.path(raw_dir, "table1_10.csv"), show_col_types = FALSE)
+
+table1_10_unique <- table1_10 |>
+  select(all_of(key_col), all_of(setdiff(names(table1_10), names(table1_2))))
+
+occupations_raw <- inner_join(table1_2, table1_10_unique, by = key_col)
+stopifnot(nrow(occupations_raw) == 1112)
+
+write_csv(occupations_raw, file.path(raw_dir, "occupations_raw.csv"))
+dim(occupations_raw)
+```
+
+### Steps 4–5: Keep the model variables
+
+`occupations_sd_raw` keeps the outcome and both supply-side and demand-side
+variables; `occupations_s_raw` keeps the outcome and supply-side variables only.
+The occupation code, title, and type are kept as identifiers (type is needed to
+filter out summary rows in the next step).
+
+```{r}
+#| label: select-variables
+occupations_raw <- read_csv(file.path(raw_dir, "occupations_raw.csv"),
+                            show_col_types = FALSE)
+
+occupations_sd_raw <- occupations_raw |>
+  select(all_of(c(id_cols, wage_col, supply_cols, demand_cols)))
+write_csv(occupations_sd_raw, file.path(raw_dir, "occupations_sd_raw.csv"))
+
+occupations_s_raw <- occupations_raw |>
+  select(all_of(c(id_cols, wage_col, supply_cols)))
+write_csv(occupations_s_raw, file.path(raw_dir, "occupations_s_raw.csv"))
+
+dim(occupations_sd_raw)
+dim(occupations_s_raw)
+```
+
+### Step 6: Clean the supply + demand dataset
+
+1. Keep only "Line item" rows. "Summary" rows aggregate their line items and
+   would double count them.
+2. Drop occupations missing any model variable (6 are missing median wage),
+   leaving 825.
+3. Log-transform median annual wage and 2025 employment.
+4. One-hot encode the three categorical supply variables with n − 1 dummies,
+   leaving out an explicit base category:
+   - Typical education needed for entry: *No formal educational credential*
+   - Work experience in a related occupation: *None*
+   - Typical on-the-job training: *None*
+
+Variables are not standardized, so coefficients keep their natural units.
+
+```{r}
+#| label: clean-sd
+occupations_sd_raw <- read_csv(file.path(raw_dir, "occupations_sd_raw.csv"),
+                               show_col_types = FALSE)
+
+slugify <- function(x) {
+  x |>
+    tolower() |>
+    gsub("'", "", x = _) |>
+    gsub("[^a-z0-9]+", "_", x = _) |>
+    gsub("^_|_$", "", x = _)
+}
+
+# Add one 0/1 column per non-base level of `col`, then drop `col`
+add_dummies <- function(df, col, base, prefix) {
+  x <- df[[col]]
+  stopifnot(base %in% x)
+  for (level in setdiff(sort(unique(x)), base)) {
+    df[[paste0(prefix, "_", slugify(level))]] <- as.integer(x == level)
+  }
+  select(df, -all_of(col))
+}
+
+occupations_sd <- occupations_sd_raw |>
+  filter(.data[[type_col]] == "Line item") |>
+  drop_na(all_of(model_cols))
+stopifnot(nrow(occupations_sd) == 825)
+
+occupations_sd_cleaned <- occupations_sd |>
+  rename(
+    soc_code                      = all_of(key_col),
+    title                         = all_of(title_col),
+    median_wage_2025              = all_of(wage_col),
+    education                     = all_of(educ_col),
+    work_experience               = all_of(exp_col),
+    ojt                           = all_of(ojt_col),
+    employment_2025               = all_of(emp_col),
+    employment_change_pct_2025_35 = all_of(emp_chg_col),
+    exit_rate_2025_35             = all_of(exit_col),
+    transfer_rate_2025_35         = all_of(transfer_col)
+  ) |>
+  select(-all_of(type_col)) |>
+  mutate(
+    log_median_wage_2025 = log(median_wage_2025),
+    log_employment_2025  = log(employment_2025)
+  ) |>
+  select(soc_code, title, log_median_wage_2025,
+         education, work_experience, ojt,
+         log_employment_2025, employment_change_pct_2025_35,
+         exit_rate_2025_35, transfer_rate_2025_35) |>
+  add_dummies("education",       "No formal educational credential", "educ") |>
+  add_dummies("work_experience", "None",                             "exp") |>
+  add_dummies("ojt",             "None",                             "ojt") |>
+  relocate(starts_with("educ_"), starts_with("exp_"), starts_with("ojt_"),
+           .after = log_median_wage_2025)
+
+# Checks: n - 1 dummies per variable, at most one level per row, no missing values
+dummy_groups <- c(educ = 7, exp = 2, ojt = 5)
+for (prefix in names(dummy_groups)) {
+  group <- select(occupations_sd_cleaned, starts_with(paste0(prefix, "_")))
+  stopifnot(ncol(group) == dummy_groups[[prefix]], all(rowSums(group) <= 1))
+}
+stopifnot(!anyNA(occupations_sd_cleaned))
+
+write_csv(occupations_sd_cleaned,
+          file.path(processed_dir, "occupations_sd_cleaned.csv"))
+glimpse(occupations_sd_cleaned)
+```
+
+### Step 7: Supply-only dataset
+
+```{r}
+#| label: clean-s
+occupations_s_cleaned <- read_csv(
+  file.path(processed_dir, "occupations_sd_cleaned.csv"),
+  show_col_types = FALSE
+) |>
+  select(-log_employment_2025, -employment_change_pct_2025_35,
+         -exit_rate_2025_35, -transfer_rate_2025_35)
+
+write_csv(occupations_s_cleaned,
+          file.path(processed_dir, "occupations_s_cleaned.csv"))
+glimpse(occupations_s_cleaned)
+```
