@@ -21,6 +21,14 @@ library(readr)
 library(dplyr)
 library(tidyr)
 library(here)
+library(rsample)
+library(ggplot2)
+library(broom)
+library(ranger)
+library(knitr)
+library(gridExtra)
+
+set.seed(42)
 
 xlsx_path     <- here("data", "occupation.xlsx")
 raw_dir       <- here("data", "raw")
@@ -214,4 +222,284 @@ occupations_s_cleaned <- read_csv(
 write_csv(occupations_s_cleaned,
           file.path(processed_dir, "occupations_s_cleaned.csv"))
 glimpse(occupations_s_cleaned)
+```
+
+### Step 8: Supply + demand without employment
+
+Current employment and its projected change are partly outcomes of the same
+supply and demand forces that set wages, so they are not cleanly "demand"
+variables. As a robustness check, this dataset keeps the supply-side variables
+and the two separation rates but drops both employment variables.
+
+```{r}
+#| label: clean-sd-no-emp
+occupations_sd_no_emp_cleaned <- read_csv(
+  file.path(processed_dir, "occupations_sd_cleaned.csv"),
+  show_col_types = FALSE
+) |>
+  select(-log_employment_2025, -employment_change_pct_2025_35)
+
+write_csv(occupations_sd_no_emp_cleaned,
+          file.path(processed_dir, "occupations_sd_no_emp_cleaned.csv"))
+glimpse(occupations_sd_no_emp_cleaned)
+```
+
+## Modeling
+
+### Data and cross-validation folds
+
+Three feature sets are compared, each predicting `log_median_wage_2025`:
+
+- **s:** supply-side variables only
+- **sd:** supply-side and demand-side variables
+- **sd no emp:** supply-side variables plus exit and transfer rates, without
+  the two employment variables
+
+All three datasets contain the same 825 occupations in the same order, and the
+s and sd no emp columns are subsets of the sd columns. So the 5 folds are
+built once on the sd data, and every model selects its own columns from the
+same training and test rows. Every model is evaluated on identical folds.
+
+```{r}
+#| label: folds
+outcome <- "log_median_wage_2025"
+id_vars <- c("soc_code", "title")
+
+model_data <- list(
+  s         = read_csv(file.path(processed_dir, "occupations_s_cleaned.csv"),
+                       show_col_types = FALSE),
+  sd        = read_csv(file.path(processed_dir, "occupations_sd_cleaned.csv"),
+                       show_col_types = FALSE),
+  sd_no_emp = read_csv(file.path(processed_dir, "occupations_sd_no_emp_cleaned.csv"),
+                       show_col_types = FALSE)
+)
+
+# Same occupations in the same order, and s / sd_no_emp columns are subsets of sd
+for (name in names(model_data)) {
+  stopifnot(identical(model_data[[name]]$soc_code, model_data$sd$soc_code),
+            all(names(model_data[[name]]) %in% names(model_data$sd)))
+}
+
+# Columns used by each feature set: outcome + predictors (identifiers dropped)
+feature_sets <- lapply(model_data, \(df) setdiff(names(df), id_vars))
+feature_set_labels <- c(s = "s", sd = "sd", sd_no_emp = "sd no emp")
+sapply(feature_sets, \(cols) length(cols) - 1)  # number of predictors
+
+set.seed(42)
+folds <- vfold_cv(model_data$sd, v = 5)
+sapply(folds$splits, \(split) nrow(testing(split)))  # test-fold sizes
+```
+
+### Cross-validation helpers
+
+Each model is fit on 4 folds and predicts the held-out fold, so every
+occupation gets exactly one out-of-fold prediction. R² is computed from these
+pooled out-of-fold predictions, $R^2 = 1 - SSE/SST$, and adjusted R² applies
+the usual penalty for the number of predictors $p$ with $n = 825$:
+$\bar R^2 = 1 - (1 - R^2)\frac{n - 1}{n - p - 1}$.
+
+```{r}
+#| label: cv-helpers
+y_all <- model_data$sd[[outcome]]
+n_obs <- length(y_all)
+
+# Out-of-fold predictions for one feature set.
+# fit_predict(train, test) fits on train and returns predictions for test.
+cv_predict <- function(cols, fit_predict) {
+  pred <- rep(NA_real_, n_obs)
+  for (split in folds$splits) {
+    train <- training(split)[cols]
+    test  <- testing(split)[cols]
+    pred[complement(split)] <- fit_predict(train, test)
+  }
+  stopifnot(!anyNA(pred))
+  pred
+}
+
+cv_metrics <- function(y, pred, p) {
+  r2 <- 1 - sum((y - pred)^2) / sum((y - mean(y))^2)
+  adj_r2 <- 1 - (1 - r2) * (length(y) - 1) / (length(y) - p - 1)
+  c(r2 = r2, adj_r2 = adj_r2)
+}
+
+# CV R² and adjusted R² for every feature set
+evaluate_feature_sets <- function(fit_predict) {
+  rows <- lapply(names(feature_sets), \(name) {
+    cols <- feature_sets[[name]]
+    p <- length(cols) - 1
+    m <- cv_metrics(y_all, cv_predict(cols, fit_predict), p)
+    tibble(feature_set = name, predictors = p,
+           r2 = m[["r2"]], adj_r2 = m[["adj_r2"]])
+  })
+  bind_rows(rows) |>
+    mutate(feature_set = factor(feature_set, levels = names(feature_set_labels),
+                                labels = feature_set_labels))
+}
+
+plot_metric <- function(results, metric, metric_label, model_label) {
+  ggplot(results, aes(x = feature_set, y = .data[[metric]])) +
+    geom_col(width = 0.6, fill = "steelblue") +
+    geom_text(aes(label = sprintf("%.3f", .data[[metric]])), vjust = -0.4) +
+    scale_y_continuous(limits = c(0, 1), expand = expansion(mult = c(0, 0.05))) +
+    labs(x = "Feature set", y = metric_label,
+         title = paste0(model_label, ": 5-fold CV ", metric_label)) +
+    theme_minimal()
+}
+```
+
+### Linear regression
+
+```{r}
+#| label: lr-cv
+lr_fit_predict <- function(train, test) {
+  fit <- lm(log_median_wage_2025 ~ ., data = train)
+  predict(fit, newdata = test)
+}
+
+lr_results <- evaluate_feature_sets(lr_fit_predict)
+kable(lr_results, digits = 3,
+      col.names = c("Feature set", "Predictors", "CV R²", "CV adj. R²"))
+```
+
+```{r}
+#| label: lr-plots
+lr_r2_plot     <- plot_metric(lr_results, "r2", "R²", "Linear regression")
+lr_adj_r2_plot <- plot_metric(lr_results, "adj_r2", "Adjusted R²", "Linear regression")
+lr_r2_plot
+lr_adj_r2_plot
+```
+
+#### Coefficients
+
+Each model is refit on all 825 occupations; the cross-validation above is only
+used to compare fit. Because the outcome is log wage, a coefficient $b$ means
+roughly a $100 \cdot b$% difference in median wage (exactly
+$100 \cdot (e^b - 1)$%). For dummies this is relative to the base category,
+and for `log_employment_2025` it is an elasticity. Tables are sorted by
+coefficient, largest first, and omit the intercept.
+
+```{r}
+#| label: lr-coef-helper
+format_p <- function(p) {
+  ifelse(p < 1e-4, "< 0.0001", formatC(p, format = "f", digits = 4))
+}
+
+lr_coef_df <- function(name) {
+  fit <- lm(log_median_wage_2025 ~ ., data = model_data[[name]][feature_sets[[name]]])
+  tidy(fit, conf.int = TRUE, conf.level = 0.95) |>
+    filter(term != "(Intercept)") |>
+    arrange(desc(estimate)) |>
+    transmute(Feature = term,
+              Coefficient = round(estimate, 4),
+              `p-value` = format_p(p.value),
+              `95% CI low` = round(conf.low, 4),
+              `95% CI high` = round(conf.high, 4))
+}
+
+lr_coef_tables <- lapply(setNames(names(feature_sets), names(feature_sets)),
+                         lr_coef_df)
+```
+
+##### s (supply only)
+
+```{r}
+#| label: lr-coef-s
+kable(lr_coef_tables$s)
+```
+
+##### sd (supply + demand)
+
+```{r}
+#| label: lr-coef-sd
+kable(lr_coef_tables$sd)
+```
+
+##### sd no emp (supply + demand, without employment)
+
+```{r}
+#| label: lr-coef-sd-no-emp
+kable(lr_coef_tables$sd_no_emp)
+```
+
+### Random forest
+
+All three forests use the same hyperparameters: 500 trees, `mtry = 6`
+variables tried at each split, and a minimum node size of 5. A random forest
+has no fixed parameter count, so its adjusted R² applies the same penalty for
+the number of predictors as the linear model. It is a rough comparison, not a
+formal statistic.
+
+```{r}
+#| label: rf-cv
+rf_fit_predict <- function(train, test) {
+  fit <- ranger(log_median_wage_2025 ~ ., data = train,
+                num.trees = 500, mtry = 6, min.node.size = 5, seed = 42)
+  predict(fit, data = test)$predictions
+}
+
+rf_results <- evaluate_feature_sets(rf_fit_predict)
+kable(rf_results, digits = 3,
+      col.names = c("Feature set", "Predictors", "CV R²", "CV adj. R²"))
+```
+
+```{r}
+#| label: rf-plots
+rf_r2_plot     <- plot_metric(rf_results, "r2", "R²", "Random forest")
+rf_adj_r2_plot <- plot_metric(rf_results, "adj_r2", "Adjusted R²", "Random forest")
+rf_r2_plot
+rf_adj_r2_plot
+```
+
+## Save results
+
+Bar charts are saved to `results/plots/`. Each table is saved to
+`results/tables/` twice: as a `.txt` file holding its markdown and as a `.png`
+image.
+
+```{r}
+#| label: final-results
+final_results <- inner_join(
+  select(lr_results, feature_set, lr_r2 = r2, lr_adj_r2 = adj_r2),
+  select(rf_results, feature_set, rf_r2 = r2, rf_adj_r2 = adj_r2),
+  by = "feature_set"
+) |>
+  mutate(across(where(is.numeric), \(x) round(x, 3))) |>
+  rename(`Feature set` = feature_set, `LR R²` = lr_r2, `LR adj. R²` = lr_adj_r2,
+         `RF R²` = rf_r2, `RF adj. R²` = rf_adj_r2)
+
+kable(final_results)
+```
+
+```{r}
+#| label: save-results
+plots_dir  <- here("results", "plots")
+tables_dir <- here("results", "tables")
+dir.create(plots_dir,  showWarnings = FALSE, recursive = TRUE)
+dir.create(tables_dir, showWarnings = FALSE, recursive = TRUE)
+
+# Bar charts
+plots <- list(lr_r2 = lr_r2_plot, lr_adj_r2 = lr_adj_r2_plot,
+              rf_r2 = rf_r2_plot, rf_adj_r2 = rf_adj_r2_plot)
+for (name in names(plots)) {
+  ggsave(file.path(plots_dir, paste0(name, ".png")), plots[[name]],
+         width = 6, height = 4, dpi = 300, bg = "white")
+}
+
+# Tables: markdown (.txt) and image (.png)
+save_table <- function(df, name) {
+  writeLines(kable(df, format = "pipe"),
+             file.path(tables_dir, paste0(name, ".txt")))
+  grob <- tableGrob(df, rows = NULL, theme = ttheme_minimal(base_size = 10))
+  ggsave(file.path(tables_dir, paste0(name, ".png")), grob,
+         width  = sum(grid::convertWidth(grob$widths, "in", valueOnly = TRUE)) + 0.4,
+         height = sum(grid::convertHeight(grob$heights, "in", valueOnly = TRUE)) + 0.4,
+         dpi = 300, bg = "white")
+}
+
+for (name in names(lr_coef_tables)) {
+  save_table(lr_coef_tables[[name]], paste0(name, "_lr_coeff"))
+}
+save_table(final_results, "final_results")
+
+list.files(here("results"), recursive = TRUE)
 ```
