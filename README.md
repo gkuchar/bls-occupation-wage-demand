@@ -21,8 +21,8 @@ The two tables are joined on `2025 National Employment Matrix code`. Each row is
 | Typical education needed for entry | Categorical | Supply | Table 1.2 |
 | Work experience in a related occupation | Categorical | Supply | Table 1.2 |
 | Typical on-the-job training | Categorical | Supply | Table 1.2 |
-| Employment, 2025 (log) | Numeric | Demand | Table 1.2 |
-| Employment change, percent, 2025 to 2035 | Numeric | Demand | Table 1.2 |
+| Employment, 2025 (log) | Numeric | Demand (employment) | Table 1.2 |
+| Employment change, percent, 2025 to 2035 | Numeric | Demand (employment) | Table 1.2 |
 | Labor force exit rate, 2025 to 2035 annual average | Numeric | Demand | Table 1.10 |
 | Occupational transfer rate, 2025 to 2035 annual average | Numeric | Demand | Table 1.10 |
 
@@ -30,12 +30,102 @@ Employment change, exit rate, and transfer rate are BLS projections, not observe
 
 ## Methods
 
-A 2 × 2 design, compared with 5-fold cross-validated R² using the same folds for every fit:
+A 2 × 3 design. Each model is compared with 5-fold cross-validated R² and adjusted R², using the same folds (seed 42) for every fit. The three feature sets are:
 
-| | Supply only | Supply + demand |
-|:--|:--|:--|
-| **Linear regression** | Baseline | Coefficients, p-values, 95% CIs for demand variables |
-| **Random forest** | Baseline | Permutation importance for demand variables |
+- **s:** supply-side variables
+- **sd:** supply-side and demand-side variables
+- **sd no emp:** sd without the two employment variables
+
+| | s | sd | sd no emp |
+|:--|:--|:--|:--|
+| **Linear regression** | CV R², adj. R²; coefficients, p-values, 95% CIs | CV R², adj. R²; coefficients, p-values, 95% CIs | CV R², adj. R²; coefficients, p-values, 95% CIs |
+| **Random forest** | CV R², adj. R² | CV R², adj. R² | CV R², adj. R² |
+
+The random forest uses `ranger` with 500 trees, `mtry = 6`, and a minimum node size of 5. Variables are not standardized.
+
+## Results
+
+### Model fit (5-fold CV)
+
+|Feature set | LR R²| LR adj. R²| RF R²| RF adj. R²|
+|:-----------|-----:|----------:|-----:|----------:|
+|s           | 0.659|      0.653| 0.702|      0.697|
+|sd          | 0.737|      0.732| 0.822|      0.818|
+|sd no emp   | 0.730|      0.725| 0.815|      0.811|
+
+### Linear regression coefficients
+
+Outcome is log median annual wage. Coefficients are from fits on all 825 occupations, sorted from largest to smallest, with the intercept omitted.
+
+#### Supply Only Model (s)
+
+|Feature                                | Coefficient|p-value  | 95% CI low| 95% CI high|
+|:--------------------------------------|-----------:|:--------|----------:|-----------:|
+|educ_doctoral_or_professional_degree   |      0.8572|< 0.0001 |     0.7494|      0.9649|
+|ojt_internship_residency               |      0.6632|< 0.0001 |     0.5606|      0.7657|
+|educ_bachelors_degree                  |      0.5387|< 0.0001 |     0.4510|      0.6264|
+|exp_5_years_or_more                    |      0.4792|< 0.0001 |     0.3748|      0.5835|
+|educ_masters_degree                    |      0.4775|< 0.0001 |     0.3565|      0.5984|
+|educ_associates_degree                 |      0.3618|< 0.0001 |     0.2562|      0.4673|
+|ojt_apprenticeship                     |      0.2274|0.0034   |     0.0753|      0.3795|
+|educ_postsecondary_nondegree_award     |      0.2206|< 0.0001 |     0.1224|      0.3188|
+|exp_less_than_5_years                  |      0.1830|< 0.0001 |     0.1195|      0.2466|
+|ojt_long_term_on_the_job_training      |      0.1776|0.0002   |     0.0861|      0.2691|
+|educ_high_school_diploma_or_equivalent |      0.0894|0.0059   |     0.0259|      0.1530|
+|educ_some_college_no_degree            |      0.0512|0.6522   |    -0.1716|      0.2740|
+|ojt_moderate_term_on_the_job_training  |      0.0287|0.4039   |    -0.0387|      0.0961|
+|ojt_short_term_on_the_job_training     |     -0.1553|< 0.0001 |    -0.2319|     -0.0787|
+
+#### Supply and Demand Model (sd)
+
+|Feature                                | Coefficient|p-value  | 95% CI low| 95% CI high|
+|:--------------------------------------|-----------:|:--------|----------:|-----------:|
+|educ_doctoral_or_professional_degree   |      0.6043|< 0.0001 |     0.5035|      0.7051|
+|ojt_internship_residency               |      0.5604|< 0.0001 |     0.4699|      0.6510|
+|exp_5_years_or_more                    |      0.4601|< 0.0001 |     0.3689|      0.5513|
+|educ_bachelors_degree                  |      0.3739|< 0.0001 |     0.2951|      0.4528|
+|educ_masters_degree                    |      0.2674|< 0.0001 |     0.1586|      0.3762|
+|educ_associates_degree                 |      0.2610|< 0.0001 |     0.1674|      0.3547|
+|exp_less_than_5_years                  |      0.1392|< 0.0001 |     0.0834|      0.1951|
+|educ_postsecondary_nondegree_award     |      0.1314|0.0029   |     0.0452|      0.2175|
+|educ_some_college_no_degree            |      0.1090|0.2736   |    -0.0863|      0.3043|
+|ojt_long_term_on_the_job_training      |      0.1083|0.0082   |     0.0281|      0.1885|
+|ojt_apprenticeship                     |      0.0838|0.2183   |    -0.0497|      0.2172|
+|educ_high_school_diploma_or_equivalent |      0.0636|0.0250   |     0.0080|      0.1191|
+|employment_change_pct_2025_35          |      0.0039|0.0020   |     0.0015|      0.0064|
+|ojt_moderate_term_on_the_job_training  |      0.0000|0.9988   |    -0.0598|      0.0597|
+|log_employment_2025                    |     -0.0238|< 0.0001 |    -0.0342|     -0.0133|
+|transfer_rate_2025_35                  |     -0.0352|< 0.0001 |    -0.0465|     -0.0239|
+|ojt_short_term_on_the_job_training     |     -0.0541|0.1193   |    -0.1222|      0.0140|
+|exit_rate_2025_35                      |     -0.0594|< 0.0001 |    -0.0713|     -0.0476|
+
+#### Supply and Demand Minus Employment Model (sd_no_emp)
+
+|Feature                                | Coefficient|p-value  | 95% CI low| 95% CI high|
+|:--------------------------------------|-----------:|:--------|----------:|-----------:|
+|educ_doctoral_or_professional_degree   |      0.6479|< 0.0001 |     0.5473|      0.7486|
+|ojt_internship_residency               |      0.5687|< 0.0001 |     0.4770|      0.6604|
+|exp_5_years_or_more                    |      0.4453|< 0.0001 |     0.3532|      0.5374|
+|educ_bachelors_degree                  |      0.3808|< 0.0001 |     0.3009|      0.4607|
+|educ_masters_degree                    |      0.3095|< 0.0001 |     0.2007|      0.4184|
+|educ_associates_degree                 |      0.2785|< 0.0001 |     0.1838|      0.3732|
+|educ_postsecondary_nondegree_award     |      0.1457|0.0011   |     0.0586|      0.2328|
+|exp_less_than_5_years                  |      0.1405|< 0.0001 |     0.0842|      0.1968|
+|ojt_long_term_on_the_job_training      |      0.1268|0.0022   |     0.0459|      0.2077|
+|ojt_apprenticeship                     |      0.0945|0.1703   |    -0.0407|      0.2297|
+|educ_high_school_diploma_or_equivalent |      0.0638|0.0260   |     0.0076|      0.1199|
+|educ_some_college_no_degree            |      0.0495|0.6209   |    -0.1470|      0.2460|
+|ojt_moderate_term_on_the_job_training  |      0.0062|0.8383   |    -0.0538|      0.0662|
+|transfer_rate_2025_35                  |     -0.0315|< 0.0001 |    -0.0429|     -0.0202|
+|ojt_short_term_on_the_job_training     |     -0.0633|0.0707   |    -0.1319|      0.0054|
+|exit_rate_2025_35                      |     -0.0633|< 0.0001 |    -0.0752|     -0.0513|
+
+### Plots
+
+- [Linear regression, CV R²](results/plots/lr_r2.png)
+- [Linear regression, CV adjusted R²](results/plots/lr_adj_r2.png)
+- [Random forest, CV R²](results/plots/rf_r2.png)
+- [Random forest, CV adjusted R²](results/plots/rf_adj_r2.png)
 
 ## Repository structure
 
@@ -44,13 +134,16 @@ bls-occupation-wage-demand/
 ├── data/
 │   ├── occupation.xlsx                  # BLS 2025 to 2035 occupation workbook
 │   ├── raw/                             # sheets extracted from the workbook, joined and subset
-│   └── processed/                       # cleaned model-ready data (supply + demand, supply only)
-├── docs/                                         # rendered PDFs
+│   └── processed/                       # model-ready data (s, sd, sd no emp)
+├── docs/                                # proposal and progress report PDFs
 ├── notebooks/
-│   └── bls_occupation_wage_demand.qmd            # data cleaning and models (R)
+│   └── bls_occupation_wage_demand.qmd   # data cleaning, models, and saved results (R)
+├── results/
+│   ├── plots/                           # CV R² and adjusted R² bar charts
+│   └── tables/                          # model fit and LR coefficient tables (.png, .txt)
 └── README.md
 ```
 
 ## Status
 
-Data has been obtained and cleaned. Analysis and Results are pending.
+Models have been trained and results have been collected. Analysis pending.
