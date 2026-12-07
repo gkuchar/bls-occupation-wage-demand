@@ -2,6 +2,25 @@
 
 Final project for ML in Economics. The project examines whether demand for an occupation is associated with its pay, after accounting for the barriers to entering that occupation.
 
+## Repository structure
+
+```
+bls-occupation-wage-demand/
+├── data/
+│   ├── occupation.xlsx                  # BLS 2025 to 2035 occupation workbook
+│   ├── raw/                             # sheets extracted from the workbook, joined and subset
+│   └── processed/                       # model-ready data (s, sd, sd no emp)
+├── docs/                                # proposal, progress, and final report PDFs
+├── notebooks/
+│   └── bls_occupation_wage_demand.qmd   # data cleaning, models, and saved results (R)
+├── results/
+│   ├── plots/                           # CV R² and adjusted R² bar charts
+│   └── tables/                          # model fit table (.png, .txt)
+│       ├── coeff/                       # LR coefficient tables (.png, .txt)
+│       └── perm/                        # RF permutation importance tables (.png, .txt)
+└── README.md
+```
+
 ## Research question
 
 In the United States, how is an occupation's median annual wage associated with demand-side variables when holding supply-side variables constant? How is the explained variation in median annual wage affected when a model includes demand-side variables on top of supply-side variables?
@@ -39,9 +58,9 @@ A 2 × 3 design. Each model is compared with 5-fold cross-validated R² and adju
 | | s | sd | sd no emp |
 |:--|:--|:--|:--|
 | **Linear regression** | CV R², adj. R²; coefficients, p-values, 95% CIs | CV R², adj. R²; coefficients, p-values, 95% CIs | CV R², adj. R²; coefficients, p-values, 95% CIs |
-| **Random forest** | CV R², adj. R² | CV R², adj. R² | CV R², adj. R² |
+| **Random forest** | CV R², adj. R²; permutation importance (all predictors) | CV R², adj. R²; permutation importance (all predictors) | CV R², adj. R²; permutation importance (all predictors) |
 
-The random forest uses `ranger` with 500 trees, `mtry = 6`, and a minimum node size of 5. Variables are not standardized.
+The random forest uses `ranger` with 500 trees, `mtry = 6`, and a minimum node size of 5. Variables are not standardized. Permutation importance comes from one forest per feature set, fit on all 825 occupations, using ranger's out-of-bag permutation importance (increase in mean squared error of log wage when a variable is shuffled).
 
 ## Results
 
@@ -120,29 +139,79 @@ Outcome is log median annual wage. Coefficients are from fits on all 825 occupat
 |ojt_short_term_on_the_job_training     |     -0.0633|0.0707   |    -0.1319|      0.0054|
 |exit_rate_2025_35                      |     -0.0633|< 0.0001 |    -0.0752|     -0.0513|
 
+### Random forest permutation importance
+
+All predictors, sorted from most to least important.
+
+#### Supply Only Model (s)
+
+|Variable                               |Permutation importance |
+|:--------------------------------------|:----------------------|
+|educ_doctoral_or_professional_degree   |0.088511               |
+|educ_bachelors_degree                  |0.056512               |
+|ojt_short_term_on_the_job_training     |0.043742               |
+|ojt_internship_residency               |0.041574               |
+|educ_high_school_diploma_or_equivalent |0.017036               |
+|educ_masters_degree                    |0.014493               |
+|ojt_moderate_term_on_the_job_training  |0.012831               |
+|exp_5_years_or_more                    |0.010942               |
+|educ_postsecondary_nondegree_award     |0.006828               |
+|exp_less_than_5_years                  |0.005719               |
+|educ_associates_degree                 |0.004636               |
+|ojt_long_term_on_the_job_training      |0.001302               |
+|ojt_apprenticeship                     |0.000481               |
+|educ_some_college_no_degree            |0.000287               |
+
+#### Supply and Demand Model (sd)
+
+|Variable                               |Permutation importance |
+|:--------------------------------------|:----------------------|
+|exit_rate_2025_35                      |0.079216               |
+|transfer_rate_2025_35                  |0.072994               |
+|educ_doctoral_or_professional_degree   |0.021626               |
+|ojt_short_term_on_the_job_training     |0.017301               |
+|educ_bachelors_degree                  |0.015730               |
+|ojt_internship_residency               |0.011734               |
+|educ_high_school_diploma_or_equivalent |0.010319               |
+|ojt_moderate_term_on_the_job_training  |0.007920               |
+|exp_5_years_or_more                    |0.007596               |
+|employment_change_pct_2025_35          |0.003995               |
+|log_employment_2025                    |0.003511               |
+|exp_less_than_5_years                  |0.002596               |
+|educ_postsecondary_nondegree_award     |0.001856               |
+|educ_masters_degree                    |0.001011               |
+|ojt_long_term_on_the_job_training      |0.000844               |
+|educ_associates_degree                 |0.000578               |
+|educ_some_college_no_degree            |0.000009               |
+|ojt_apprenticeship                     |-0.000026              |
+
+#### Supply and Demand Minus Employment Model (sd_no_emp)
+
+|Variable                               |Permutation importance |
+|:--------------------------------------|:----------------------|
+|exit_rate_2025_35                      |0.080016               |
+|transfer_rate_2025_35                  |0.074357               |
+|educ_doctoral_or_professional_degree   |0.021450               |
+|ojt_short_term_on_the_job_training     |0.019701               |
+|educ_bachelors_degree                  |0.018585               |
+|educ_high_school_diploma_or_equivalent |0.010929               |
+|ojt_internship_residency               |0.009948               |
+|ojt_moderate_term_on_the_job_training  |0.009632               |
+|exp_5_years_or_more                    |0.007802               |
+|exp_less_than_5_years                  |0.002780               |
+|educ_postsecondary_nondegree_award     |0.002472               |
+|educ_masters_degree                    |0.002169               |
+|ojt_long_term_on_the_job_training      |0.001108               |
+|educ_associates_degree                 |0.000859               |
+|ojt_apprenticeship                     |0.000072               |
+|educ_some_college_no_degree            |0.000044               |
+
 ### Plots
 
 - [Linear regression, CV R²](results/plots/lr_r2.png)
 - [Linear regression, CV adjusted R²](results/plots/lr_adj_r2.png)
 - [Random forest, CV R²](results/plots/rf_r2.png)
 - [Random forest, CV adjusted R²](results/plots/rf_adj_r2.png)
-
-## Repository structure
-
-```
-bls-occupation-wage-demand/
-├── data/
-│   ├── occupation.xlsx                  # BLS 2025 to 2035 occupation workbook
-│   ├── raw/                             # sheets extracted from the workbook, joined and subset
-│   └── processed/                       # model-ready data (s, sd, sd no emp)
-├── docs/                                # proposal and progress report PDFs
-├── notebooks/
-│   └── bls_occupation_wage_demand.qmd   # data cleaning, models, and saved results (R)
-├── results/
-│   ├── plots/                           # CV R² and adjusted R² bar charts
-│   └── tables/                          # model fit and LR coefficient tables (.png, .txt)
-└── README.md
-```
 
 ## Status
 

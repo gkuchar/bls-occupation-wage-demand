@@ -450,11 +450,62 @@ rf_r2_plot
 rf_adj_r2_plot
 ```
 
+#### Permutation importance
+
+For each feature set, one forest is fit on all 825 occupations with the same
+settings as the cross-validated forests. As with the linear regression
+coefficient tables, these are full-sample fits; cross-validation is only used
+to compare fit. For each tree, ranger shuffles one variable in the rows that
+tree did not train on (its out-of-bag rows) and records how much prediction
+error rises. A variable's importance is the average increase in mean squared
+error of log wage. All predictors are shown, sorted from most to least
+important.
+
+```{r}
+#| label: rf-perm-importance
+rf_perm_importance <- function(name) {
+  fit <- ranger(log_median_wage_2025 ~ ., data = model_data[[name]][feature_sets[[name]]],
+                num.trees = 500, mtry = 6, min.node.size = 5,
+                importance = "permutation", seed = 42)
+  tibble(Variable = names(importance(fit)),
+         `Permutation importance` = importance(fit)) |>
+    arrange(desc(`Permutation importance`)) |>
+    mutate(`Permutation importance` = formatC(`Permutation importance`,
+                                              format = "f", digits = 6))
+}
+
+perm_import_tables <- lapply(setNames(names(feature_sets), names(feature_sets)),
+                             rf_perm_importance)
+```
+
+##### s (supply only)
+
+```{r}
+#| label: rf-perm-s
+kable(perm_import_tables$s)
+```
+
+##### sd (supply + demand)
+
+```{r}
+#| label: rf-perm-sd
+kable(perm_import_tables$sd)
+```
+
+##### sd no emp (supply + demand, without employment)
+
+```{r}
+#| label: rf-perm-sd-no-emp
+kable(perm_import_tables$sd_no_emp)
+```
+
 ## Save results
 
-Bar charts are saved to `results/plots/`. Each table is saved to
-`results/tables/` twice: as a `.txt` file holding its markdown and as a `.png`
-image.
+Bar charts are saved to `results/plots/`. The model fit table is saved to
+`results/tables/`, linear regression coefficient tables to
+`results/tables/coeff/`, and random forest permutation importance tables to
+`results/tables/perm/`. Each table is saved twice: as a `.txt` file holding its
+markdown and as a `.png` image.
 
 ```{r}
 #| label: final-results
@@ -474,8 +525,11 @@ kable(final_results)
 #| label: save-results
 plots_dir  <- here("results", "plots")
 tables_dir <- here("results", "tables")
-dir.create(plots_dir,  showWarnings = FALSE, recursive = TRUE)
-dir.create(tables_dir, showWarnings = FALSE, recursive = TRUE)
+coeff_dir  <- file.path(tables_dir, "coeff")
+perm_dir   <- file.path(tables_dir, "perm")
+for (d in c(plots_dir, tables_dir, coeff_dir, perm_dir)) {
+  dir.create(d, showWarnings = FALSE, recursive = TRUE)
+}
 
 # Bar charts
 plots <- list(lr_r2 = lr_r2_plot, lr_adj_r2 = lr_adj_r2_plot,
@@ -486,18 +540,21 @@ for (name in names(plots)) {
 }
 
 # Tables: markdown (.txt) and image (.png)
-save_table <- function(df, name) {
+save_table <- function(df, name, dir = tables_dir) {
   writeLines(kable(df, format = "pipe"),
-             file.path(tables_dir, paste0(name, ".txt")))
+             file.path(dir, paste0(name, ".txt")))
   grob <- tableGrob(df, rows = NULL, theme = ttheme_minimal(base_size = 10))
-  ggsave(file.path(tables_dir, paste0(name, ".png")), grob,
+  ggsave(file.path(dir, paste0(name, ".png")), grob,
          width  = sum(grid::convertWidth(grob$widths, "in", valueOnly = TRUE)) + 0.4,
          height = sum(grid::convertHeight(grob$heights, "in", valueOnly = TRUE)) + 0.4,
          dpi = 300, bg = "white")
 }
 
 for (name in names(lr_coef_tables)) {
-  save_table(lr_coef_tables[[name]], paste0(name, "_lr_coeff"))
+  save_table(lr_coef_tables[[name]], paste0(name, "_lr_coeff"), dir = coeff_dir)
+}
+for (name in names(perm_import_tables)) {
+  save_table(perm_import_tables[[name]], paste0("perm_import_", name), dir = perm_dir)
 }
 save_table(final_results, "final_results")
 

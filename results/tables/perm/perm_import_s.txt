@@ -1,0 +1,16 @@
+|Variable                               |Permutation importance |
+|:--------------------------------------|:----------------------|
+|educ_doctoral_or_professional_degree   |0.088511               |
+|educ_bachelors_degree                  |0.056512               |
+|ojt_short_term_on_the_job_training     |0.043742               |
+|ojt_internship_residency               |0.041574               |
+|educ_high_school_diploma_or_equivalent |0.017036               |
+|educ_masters_degree                    |0.014493               |
+|ojt_moderate_term_on_the_job_training  |0.012831               |
+|exp_5_years_or_more                    |0.010942               |
+|educ_postsecondary_nondegree_award     |0.006828               |
+|exp_less_than_5_years                  |0.005719               |
+|educ_associates_degree                 |0.004636               |
+|ojt_long_term_on_the_job_training      |0.001302               |
+|ojt_apprenticeship                     |0.000481               |
+|educ_some_college_no_degree            |0.000287               |

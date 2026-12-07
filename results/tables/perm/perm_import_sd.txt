@@ -1,0 +1,20 @@
+|Variable                               |Permutation importance |
+|:--------------------------------------|:----------------------|
+|exit_rate_2025_35                      |0.079216               |
+|transfer_rate_2025_35                  |0.072994               |
+|educ_doctoral_or_professional_degree   |0.021626               |
+|ojt_short_term_on_the_job_training     |0.017301               |
+|educ_bachelors_degree                  |0.015730               |
+|ojt_internship_residency               |0.011734               |
+|educ_high_school_diploma_or_equivalent |0.010319               |
+|ojt_moderate_term_on_the_job_training  |0.007920               |
+|exp_5_years_or_more                    |0.007596               |
+|employment_change_pct_2025_35          |0.003995               |
+|log_employment_2025                    |0.003511               |
+|exp_less_than_5_years                  |0.002596               |
+|educ_postsecondary_nondegree_award     |0.001856               |
+|educ_masters_degree                    |0.001011               |
+|ojt_long_term_on_the_job_training      |0.000844               |
+|educ_associates_degree                 |0.000578               |
+|educ_some_college_no_degree            |0.000009               |
+|ojt_apprenticeship                     |-0.000026              |
