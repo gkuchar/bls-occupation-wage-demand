@@ -2,6 +2,10 @@
 
 Final project for ML in Economics. The project examines whether demand for an occupation is associated with its pay, after accounting for the barriers to entering that occupation.
 
+**Headline finding:** across 825 U.S. occupations, supply-side requirements (education, experience, training) have the largest associations with median annual wage, but adding demand-side variables raises cross-validated R² by 7.8 (linear regression) to 12.0 (random forest) percentage points. That gain comes from turnover: occupations with higher labor force exit and occupational transfer rates pay less. Employment size and projected growth barely matter.
+
+Full write-up: [final report (PDF)](docs/final_report_bls_occupation_wage_demand.pdf).
+
 ## Repository structure
 
 ```
@@ -118,6 +122,16 @@ Outcome is log median annual wage. Coefficients are from fits on all 825 occupat
 |ojt_short_term_on_the_job_training     |     -0.0541|0.1193   |    -0.1222|      0.0140|
 |exit_rate_2025_35                      |     -0.0594|< 0.0001 |    -0.0713|     -0.0476|
 
+##### Demand-side coefficients across the interquartile range
+
+To compare the demand-side coefficients with the supply-side dummies, each demand-side coefficient is multiplied by its interquartile range (IQR). This compares a typical low occupation (25th percentile) with a typical high occupation (75th percentile). Because the outcome is log wage, each result converts to a percent difference in median annual wage.
+
+| Variable | Coefficient | IQR | Difference across IQR |
+|:---------|------------:|----:|:----------------------|
+| Exit rate | −0.0594 | 2.0 points | about 11% lower wage |
+| Transfer rate | −0.0352 | 2.3 points | about 8% lower wage |
+| Employment change | 0.0039 | 5.9 points | about 2% higher wage |
+
 #### Supply and Demand Minus Employment Model (sd_no_emp)
 
 |Feature                                | Coefficient|p-value  | 95% CI low| 95% CI high|
@@ -208,11 +222,34 @@ All predictors, sorted from most to least important.
 
 ### Plots
 
-- [Linear regression, CV R²](results/plots/lr_r2.png)
-- [Linear regression, CV adjusted R²](results/plots/lr_adj_r2.png)
-- [Random forest, CV R²](results/plots/rf_r2.png)
-- [Random forest, CV adjusted R²](results/plots/rf_adj_r2.png)
+| Linear regression, CV R² | Random forest, CV R² |
+|:---:|:---:|
+| ![Linear regression CV R²](results/plots/lr_r2.png) | ![Random forest CV R²](results/plots/rf_r2.png) |
+
+Adjusted R² plots: [linear regression](results/plots/lr_adj_r2.png), [random forest](results/plots/rf_adj_r2.png).
+
+## Analysis
+
+**Supply-side variables have the largest associations with wage.** Holding everything else constant (sd linear regression), requiring a doctoral or professional degree is associated with about 83% higher median wage than requiring no formal credential, an internship or residency with about 75%, five or more years of experience with about 58%, and a bachelor's degree with about 45%.
+
+**Among demand-side variables, turnover matters most.** A typical high-turnover occupation pays about 11% (exit rate) and 8% (transfer rate) less than a typical low-turnover occupation. Employment size and growth barely matter: an occupation with 10% more workers has only about 0.24% lower wage, and moving across the IQR of projected employment change is associated with about 2% higher wage.
+
+**The random forest agrees.** It ranks exit rate and transfer rate as its two most important variables, over three times more important than a doctoral degree. This does not contradict the linear regression: a dummy like a doctoral degree applies only to the few occupations that require one, while every occupation has an exit and transfer rate that varies. Turnover therefore helps predict wage across all 825 occupations even though its effect on any single occupation is smaller than a degree's. The negative linear regression coefficients give the direction: higher-turnover occupations pay less.
+
+**Demand-side variables add explained variance, and it is not employment leakage.** Adding the demand-side variables to the supply-side variables raises CV R² by 7.8 percentage points for linear regression (0.659 → 0.737) and 12.0 for the random forest (0.702 → 0.822). Dropping only the two employment variables (sd no emp) lowers R² by just 0.7 points, so the gain does not come from employment, itself a labor market equilibrium, leaking wage information. It comes from exit rate and transfer rate, matching the permutation importance.
+
+## Conclusion
+
+In the United States, holding supply-side variables fixed, the demand-side variables most associated with median annual wage are exit rate and transfer rate. Compared with the most associated supply-side variables, doctoral degree (+83%) and internship/residency training (+75%), exit rate and transfer rate have a smaller, opposite association (−11% and −8% across their IQRs). The employment variables have a near-negligible association: about −0.24% per 10% more workers, and about +2% across the IQR of projected employment change.
+
+Accounting for demand-side variables on top of supply-side variables increases the explained variation in median annual wage by 7.8 (LR) to 12.0 (RF) percentage points, depending on the model.
+
+## Limitations and extensions
+
+- The data cover only one year of median annual wage (2025).
+- Some demand-side variables, including exit rate and transfer rate, are BLS projections rather than observed data.
+- A natural extension is to run the same cleaning and modeling pipeline on empirical data from one or more other years.
 
 ## Status
 
-Models have been trained and results have been collected. Analysis pending.
+Complete. See the [final report](docs/final_report_bls_occupation_wage_demand.pdf).
